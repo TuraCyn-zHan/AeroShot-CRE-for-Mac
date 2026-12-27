@@ -265,7 +265,6 @@ final class SettingsWindowController: NSWindowController {
         // Disable Windows-only variants (no Aero afterglow / transparency on macOS).
         saveActiveLight.isEnabled = false
         saveActiveTransparent.isEnabled = false
-        saveInactiveDark.isEnabled = false
         saveInactiveLight.isEnabled = false
         saveInactiveTransparent.isEnabled = false
         let grid = NSGridView(views: [
@@ -329,6 +328,7 @@ final class SettingsWindowController: NSWindowController {
         cropRemove.state = s.keepCentered ? .off : .on
         cropCenter.state = s.keepCentered ? .on : .off
         saveActiveDark.state = s.saveActiveDark ? .on : .off
+        saveInactiveDark.state = s.saveInactiveDark ? .on : .off
         saveMask.state = s.saveMask ? .on : .off
         hotkeyButton.title = s.hotkeyDisplay
         updateEnabledStates()
@@ -349,6 +349,7 @@ final class SettingsWindowController: NSWindowController {
         s.canvasH = Int(canvasH.stringValue) ?? 720
         s.keepCentered = cropCenter.state == .on
         s.saveActiveDark = saveActiveDark.state == .on
+        s.saveInactiveDark = saveInactiveDark.state == .on
         s.saveMask = saveMask.state == .on
     }
 
@@ -600,16 +601,57 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             return
         }
 
+        // All saved variants share one index, like the original: Name_b1.png + Name_b2.png,
+        // then Name 1_b1.png + Name 1_b2.png, ...
+        let suffixes = (s.saveActiveDark ? ["_b1"] : [])
+            + (s.saveInactiveDark ? ["_b2"] : [])
+            + (s.saveMask ? ["_mask"] : [])
         var count = 0
-        if s.saveActiveDark {
-            try CaptureEngine.savePNG(final, to: CaptureEngine.uniqueURL(directory: s.saveDirectory, base: title, suffix: "_b1"))
-            count += 1
-        }
-        if s.saveMask {
-            try CaptureEngine.savePNG(CaptureEngine.mask(final), to: CaptureEngine.uniqueURL(directory: s.saveDirectory, base: title, suffix: "_mask"))
-            count += 1
+        if !suffixes.isEmpty {
+            let index = CaptureEngine.nextIndex(directory: s.saveDirectory, base: title, suffixes: suffixes)
+            if s.saveActiveDark {
+                try CaptureEngine.savePNG(final, to: CaptureEngine.url(directory: s.saveDirectory, base: title, suffix: "_b1", index: index))
+                count += 1
+            }
+            if s.saveInactiveDark {
+                // "Inactive, for dark backgrounds": the same window after its app loses focus
+                // (greyed traffic lights / dimmed title bar), as the original does by foregrounding
+                // an empty form for the second capture.
+                var inactive = try await captureInactive(window: window)
+                if s.resizeEnabled {
+                    inactive = CaptureEngine.scaleTo(inactive, w: s.resizeW, h: s.resizeH)
+                }
+                let inactiveFinal = CaptureEngine.cropAndCanvas(inactive, keepCentered: s.keepCentered,
+                                                                canvas: s.canvasEnabled ? (w: s.canvasW, h: s.canvasH) : nil)
+                try CaptureEngine.savePNG(inactiveFinal, to: CaptureEngine.url(directory: s.saveDirectory, base: title, suffix: "_b2", index: index))
+                count += 1
+            }
+            if s.saveMask {
+                try CaptureEngine.savePNG(CaptureEngine.mask(final), to: CaptureEngine.url(directory: s.saveDirectory, base: title, suffix: "_mask", index: index))
+                count += 1
+            }
         }
         flash(count > 0 ? "\(L10n.shared.t("saved")) \(count)" : L10n.shared.t("nothing"))
+    }
+
+    /// Capture the window in its inactive appearance: briefly deactivate the owning app by activating
+    /// ourselves (we are an accessory app, so nothing appears), grab the window, then restore focus.
+    private func captureInactive(window: SCWindow) async throws -> CGImage {
+        let s = Settings.shared
+        let prev = NSWorkspace.shared.frontmostApplication
+        let targetPID = window.owningApplication?.processID
+        let needsDeactivate = prev?.processIdentifier == targetPID
+        if needsDeactivate {
+            NSApp.activate(ignoringOtherApps: true)
+            try? await Task.sleep(nanoseconds: 300_000_000)
+        }
+        defer {
+            if needsDeactivate, let prev,
+               prev.processIdentifier != NSRunningApplication.current.processIdentifier {
+                prev.activate(options: [.activateIgnoringOtherApps])
+            }
+        }
+        return try await CaptureEngine.capture(window: window, shadow: !s.disableShadows, cursor: s.captureCursor)
     }
 
     private func flash(_ text: String) {

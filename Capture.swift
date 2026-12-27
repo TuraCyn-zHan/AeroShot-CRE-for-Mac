@@ -200,4 +200,26 @@ final class CaptureEngine {
         }
         return candidate
     }
+
+    /// Shared index so every saved variant of one capture gets the same number,
+    /// like the original: Name_b1.png + Name_b2.png, then Name 1_b1.png + Name 1_b2.png, ...
+    static func nextIndex(directory: String, base: String, suffixes: [String]) -> Int {
+        let dir = URL(fileURLWithPath: directory, isDirectory: true)
+        var i = 0
+        while true {
+            let names = suffixes.map { suffix in
+                (i == 0 ? base + suffix : "\(base) \(i)\(suffix)") + ".png"
+            }
+            if !names.contains(where: { FileManager.default.fileExists(atPath: dir.appendingPathComponent($0).path) }) {
+                return i
+            }
+            i += 1
+        }
+    }
+
+    static func url(directory: String, base: String, suffix: String, index: Int) -> URL {
+        let dir = URL(fileURLWithPath: directory, isDirectory: true)
+        let name = (index == 0 ? base + suffix : "\(base) \(index)\(suffix)") + ".png"
+        return dir.appendingPathComponent(name)
+    }
 }

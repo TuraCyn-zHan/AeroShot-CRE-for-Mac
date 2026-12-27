@@ -64,8 +64,10 @@ perfect on any background.
   pure CoreGraphics post-processing.
 - macOS's ScreenCaptureKit returns the window with a real transparent shadow natively, so the
   Windows-only black/white-backdrop alpha reconstruction is not needed.
+- Saves both the **active** (`_b1.png`) and **inactive** (`_b2.png`, greyed traffic lights / dimmed
+  title bar) variants of a window, matching the original's two default outputs; optional `_mask.png`.
 - Not ported (Windows-only concepts): Aero glass color, ClearType toggle, fully-transparent titlebar
-  variants, active/inactive window variants, resizing the target window itself.
+  variants, light-background variants, resizing the target window itself.
 
 ---
 
@@ -104,8 +106,11 @@ macOS 自带的 ⌘⇧4 只能截一块矩形屏幕像素；AeroShot 截的是**
 macOS 的 ScreenCaptureKit 原生支持「窗口 + 阴影 + 透明背景」，所以不需要原版的黑白底抠图
 （DifferentiateAlpha）技巧，效果一致。
 
+会同时输出**活动窗口**（`_b1.png`）和**非活动窗口**（`_b2.png`，红绿灯变灰、标题栏变暗）两个版本，
+与原版默认的两个输出一致；可选 `_mask.png` 遮罩。
+
 未移植的 Windows 专属概念：Aero 玻璃色、ClearType 开关、标题栏全透明变体（t1/t2）、
-活动/非活动窗口变体（b2/w2）、缩放目标窗口本身（macOS 无法缩放其他 App 的窗口，改为缩放输出图片）。
+浅色背景变体（w1/w2）、缩放目标窗口本身（macOS 无法缩放其他 App 的窗口，改为缩放输出图片）。
 
 ---
 

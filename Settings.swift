@@ -31,8 +31,10 @@ final class Settings {
     var saveDirectory: String { get { d.string(forKey: "saveDirectory") ?? NSHomeDirectory() + "/Desktop" } set { d.set(newValue, forKey: "saveDirectory") } }
 
     // Functional save variants (macOS)
-    // "Active, for dark backgrounds" -> _b1.png ; "Black window mask" -> _mask.png
+    // "Active, for dark backgrounds" -> _b1.png ; "Inactive, for dark backgrounds" -> _b2.png
+    // "Black window mask" -> _mask.png
     var saveActiveDark: Bool { get { d.object(forKey: "saveActiveDark") as? Bool ?? true } set { d.set(newValue, forKey: "saveActiveDark") } }
+    var saveInactiveDark: Bool { get { d.object(forKey: "saveInactiveDark") as? Bool ?? true } set { d.set(newValue, forKey: "saveInactiveDark") } }
     var saveMask: Bool { get { d.object(forKey: "saveMask") as? Bool ?? false } set { d.set(newValue, forKey: "saveMask") } }
     var disableShadows: Bool { get { d.object(forKey: "disableShadows") as? Bool ?? false } set { d.set(newValue, forKey: "disableShadows") } }
 
