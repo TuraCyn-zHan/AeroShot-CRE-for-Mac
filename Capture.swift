@@ -140,6 +140,20 @@ final class CaptureEngine {
         return ctx.makeImage() ?? crop
     }
 
+    /// Draw `image` centered (transparent padding) on a canvas of exactly (w × h).
+    /// Used to make _b1 and _b2 share identical dimensions even though macOS reports a smaller
+    /// shadow for inactive windows.
+    static func padTo(_ image: CGImage, w: Int, h: Int) -> CGImage {
+        if image.width == w && image.height == h { return image }
+        guard let ctx = CGContext(data: nil, width: w, height: h, bitsPerComponent: 8, bytesPerRow: w * 4,
+                                  space: CGColorSpace(name: CGColorSpace.sRGB)!,
+                                  bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue) else { return image }
+        let x = (w - image.width) / 2
+        let y = (h - image.height) / 2
+        ctx.draw(image, in: CGRect(x: x, y: y, width: image.width, height: image.height))
+        return ctx.makeImage() ?? image
+    }
+
     /// Black mask: alpha > 0 -> opaque black, else transparent.
     static func mask(_ image: CGImage) -> CGImage {
         let w = image.width, h = image.height

@@ -425,9 +425,12 @@ final class SettingsWindowController: NSWindowController {
         }
     }
 
+    var onSettingsSaved: (() -> Void)?
+
     @objc private func saveClicked() {
         collect()
         onHotkeyChanged?()
+        onSettingsSaved?()
         window?.orderOut(nil)
     }
 
@@ -492,6 +495,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         applyHotkey()
 
         settingsWindow.onHotkeyChanged = { [weak self] in self?.applyHotkey() }
+        settingsWindow.onSettingsSaved = { [weak self] in self?.showLaunchNotification() }
 
         showLaunchNotification()
 
@@ -587,13 +591,37 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private func performCapture(window: SCWindow) async throws {
         let s = Settings.shared
         let title = CaptureEngine.sanitize(window.title ?? "AeroShot")
+        let canvas: (w: Int, h: Int)? = s.canvasEnabled ? (w: s.canvasW, h: s.canvasH) : nil
 
-        var img = try await CaptureEngine.capture(window: window, shadow: !s.disableShadows, cursor: s.captureCursor)
-        if s.resizeEnabled {
-            img = CaptureEngine.scaleTo(img, w: s.resizeW, h: s.resizeH)
+        func process(_ image: CGImage) -> CGImage {
+            var img = image
+            if s.resizeEnabled {
+                img = CaptureEngine.scaleTo(img, w: s.resizeW, h: s.resizeH)
+            }
+            return CaptureEngine.cropAndCanvas(img, keepCentered: s.keepCentered, canvas: canvas)
         }
-        let final = CaptureEngine.cropAndCanvas(img, keepCentered: s.keepCentered,
-                                                canvas: s.canvasEnabled ? (w: s.canvasW, h: s.canvasH) : nil)
+
+        let active = try await CaptureEngine.capture(window: window, shadow: !s.disableShadows, cursor: s.captureCursor)
+        var final = process(active)
+
+        var inactiveFinal: CGImage?
+        if s.saveInactiveDark && !s.saveToClipboard {
+            // "Inactive, for dark backgrounds": the same window after its app loses focus
+            // (greyed traffic lights / dimmed title bar), as the original does by foregrounding
+            // an empty form for the second capture.
+            let inactive = try await captureInactive(window: window)
+            inactiveFinal = process(inactive)
+        }
+
+        // macOS reports a smaller shadow for inactive windows, so the raw b1/b2 captures can differ
+        // in size. Pad the smaller one with transparent pixels (centered) so both variants always
+        // share identical dimensions.
+        if let b2 = inactiveFinal, b2.width != final.width || b2.height != final.height {
+            let w = max(final.width, b2.width)
+            let h = max(final.height, b2.height)
+            final = CaptureEngine.padTo(final, w: w, h: h)
+            inactiveFinal = CaptureEngine.padTo(b2, w: w, h: h)
+        }
 
         if s.saveToClipboard {
             CaptureEngine.toClipboard(final)
@@ -613,16 +641,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 try CaptureEngine.savePNG(final, to: CaptureEngine.url(directory: s.saveDirectory, base: title, suffix: "_b1", index: index))
                 count += 1
             }
-            if s.saveInactiveDark {
-                // "Inactive, for dark backgrounds": the same window after its app loses focus
-                // (greyed traffic lights / dimmed title bar), as the original does by foregrounding
-                // an empty form for the second capture.
-                var inactive = try await captureInactive(window: window)
-                if s.resizeEnabled {
-                    inactive = CaptureEngine.scaleTo(inactive, w: s.resizeW, h: s.resizeH)
-                }
-                let inactiveFinal = CaptureEngine.cropAndCanvas(inactive, keepCentered: s.keepCentered,
-                                                                canvas: s.canvasEnabled ? (w: s.canvasW, h: s.canvasH) : nil)
+            if s.saveInactiveDark, let inactiveFinal {
                 try CaptureEngine.savePNG(inactiveFinal, to: CaptureEngine.url(directory: s.saveDirectory, base: title, suffix: "_b2", index: index))
                 count += 1
             }
