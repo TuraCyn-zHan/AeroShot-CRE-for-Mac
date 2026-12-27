@@ -20,6 +20,9 @@ no "Edit in Preview" busywork.
 </p>
 <p align="center"><sub>Left: original Windows icon · Right: new macOS-native icon</sub></p>
 
+**GitHub:** [github.com/TuraCyn-zHan/AeroShot-CRE-for-Mac](https://github.com/TuraCyn-zHan/AeroShot-CRE-for-Mac)
+· **Download:** [AeroShot CRE for Mac.dmg](https://github.com/TuraCyn-zHan/AeroShot-CRE-for-Mac/releases/latest)
+
 ---
 
 ## ✨ English
