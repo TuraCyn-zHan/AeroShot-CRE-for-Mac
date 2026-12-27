@@ -35,8 +35,8 @@ macOS's built-in ⌘⇧4 only gives you a flattened rectangle of screen pixels. 
 perfect on any background.
 
 - **One hotkey.** Press **⌥⌘S** (customizable) and the frontmost window is captured and saved.
-- **Native and pixel-perfect.** Powered by Apple's ScreenCaptureKit on macOS 26 — real window
-  shadow, 1:1 pixels, Retina-ready.
+- **Native and pixel-perfect.** One hotkey, 1:1 pixels, Retina-ready. Runs on **macOS 10.13**
+  and newer (Intel 10.13+ / Apple Silicon 11+).
 - **Not just one style.** Window + shadow, content only (no shadow), or a pure black window mask.
 - **Fits your workflow.** Copy straight to the clipboard or save into a folder.
 - **Small extras that matter.** Resize, custom canvas, capture the mouse cursor, capture delay.
@@ -61,10 +61,12 @@ perfect on any background.
 
 ### Technical notes
 
-- Swift + AppKit + ScreenCaptureKit (macOS 26+), Carbon `RegisterEventHotKey` global hotkey,
-  pure CoreGraphics post-processing.
-- macOS's ScreenCaptureKit returns the window with a real transparent shadow natively, so the
-  Windows-only black/white-backdrop alpha reconstruction is not needed.
+- Swift + AppKit + CoreGraphics, Carbon `RegisterEventHotKey` global hotkey, pure CoreGraphics
+  post-processing. Universal binary: arm64 (macOS 11+) + x86_64 (macOS 10.13+), Swift runtime
+  embedded for 10.13–10.14.3.
+- Window capture uses `CGWindowListCreateImage` (resolved at runtime), which returns the window
+  with a real transparent shadow, so the Windows-only black/white-backdrop alpha reconstruction is
+  not needed.
 - Saves both the **active** (`_b1.png`) and **inactive** (`_b2.png`, greyed traffic lights / dimmed
   title bar) variants of a window, matching the original's two default outputs; optional `_mask.png`.
 - Not ported (Windows-only concepts): Aero glass color, ClearType toggle, fully-transparent titlebar
@@ -83,7 +85,8 @@ macOS 自带的 ⌘⇧4 只能截一块矩形屏幕像素；AeroShot 截的是**
 完全透明。贴到任何文档、PPT、设计稿或深色背景上，都像是窗口「悬浮」在上面，干净利落。
 
 - **一个热键。** 按 **⌥⌘S**（可自定义），最前面的窗口立刻截下并保存。
-- **原生、像素级**。基于 macOS 26 的 ScreenCaptureKit，真实窗口阴影，1:1 像素，Retina 清晰。
+- **原生、像素级**。真实窗口阴影，1:1 像素，Retina 清晰。**macOS 10.13 及以上**均支持
+  （Intel 10.13+ / Apple Silicon 11+）。
 - **不止一种输出。** 窗口+阴影 / 仅内容（无阴影）/ 纯黑遮罩，任选。
 - **贴合工作流。** 直接进剪贴板，或保存到指定文件夹。
 - **小而实用的附加项。** 缩放、画布、截取鼠标指针、延迟截取。
@@ -107,7 +110,7 @@ macOS 自带的 ⌘⇧4 只能截一块矩形屏幕像素；AeroShot 截的是**
 
 ### 与 Windows 原版的差异
 
-macOS 的 ScreenCaptureKit 原生支持「窗口 + 阴影 + 透明背景」，所以不需要原版的黑白底抠图
+macOS 的窗口捕获 API 原生返回「窗口 + 阴影 + 透明背景」，所以不需要原版的黑白底抠图
 （DifferentiateAlpha）技巧，效果一致。
 
 会同时输出**活动窗口**（`_b1.png`）和**非活动窗口**（`_b2.png`，红绿灯变灰、标题栏变暗）两个版本，
@@ -127,4 +130,6 @@ macOS 的 ScreenCaptureKit 原生支持「窗口 + 阴影 + 透明背景」，�
 
 ## 系统要求 / Requirements
 
-- macOS 26 or later, Apple Silicon (arm64)
+- macOS 10.13 or later
+- Intel (x86_64) on macOS 10.13+ · Apple Silicon (arm64) on macOS 11+
+- Universal binary, Swift runtime embedded for macOS 10.13–10.14.3

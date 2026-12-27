@@ -1,65 +1,114 @@
 import Foundation
-import ScreenCaptureKit
 import CoreGraphics
 import AppKit
 import ImageIO
-import UniformTypeIdentifiers
+import Darwin
 
 final class CaptureEngine {
 
-    // MARK: - Window enumeration
-
-    static func shareableContent() async throws -> SCShareableContent {
-        try await SCShareableContent.excludingDesktopWindows(false, onScreenWindowsOnly: true)
+    struct WindowInfo {
+        let id: CGWindowID
+        let title: String?
+        let ownerPID: pid_t
+        let bounds: CGRect
     }
 
+    // MARK: - Window capture (macOS 10.13 – 26)
+
+    // CGWindowListCreateImage is marked obsolete in the SDK (SCREEN_CAPTURE_OBSOLETE(10.5,14.0,15.0))
+    // but is still present at runtime. Resolve it dynamically so one binary works from macOS 10.13
+    // to macOS 26 without linking ScreenCaptureKit.
+    private typealias CreateImageFn = @convention(c) (CGRect, CGWindowListOption, CGWindowID, CGWindowImageOption) -> Unmanaged<CGImage>?
+
+    private static let createImageFn: CreateImageFn? = {
+        guard let handle = dlopen("/System/Library/Frameworks/CoreGraphics.framework/CoreGraphics", RTLD_NOW),
+              let sym = dlsym(handle, "CGWindowListCreateImage") else { return nil }
+        return unsafeBitCast(sym, to: CreateImageFn.self)
+    }()
+
+    // MARK: - Window enumeration
+
     /// Frontmost app's topmost on-screen layer-0 window (excluding our own app).
-    static func frontmostWindow(in content: SCShareableContent) -> SCWindow? {
-        let frontApp = NSWorkspace.shared.frontmostApplication
-        guard let frontPID = frontApp?.processIdentifier else { return nil }
+    static func frontmostWindow() -> WindowInfo? {
+        let ourPID = getpid()
+        guard let frontPID = NSWorkspace.shared.frontmostApplication?.processIdentifier, frontPID != ourPID else { return nil }
 
         // CGWindowListCopyWindowInfo returns windows ordered front-to-back.
         guard let infoList = CGWindowListCopyWindowInfo([.optionOnScreenOnly, .excludeDesktopElements], kCGNullWindowID) as? [[String: Any]] else {
             return nil
         }
-
-        var frontWindowNumber: CGWindowID? = nil
         for info in infoList {
             guard let layer = info[kCGWindowLayer as String] as? Int, layer == 0 else { continue }
             guard let pid = info[kCGWindowOwnerPID as String] as? pid_t, pid == frontPID else { continue }
             guard let number = info[kCGWindowNumber as String] as? CGWindowID else { continue }
-            frontWindowNumber = number
-            break
+            guard let dict = info[kCGWindowBounds as String] as? NSDictionary,
+                  let bounds = CGRect(dictionaryRepresentation: dict) else { continue }
+            let title = info[kCGWindowName as String] as? String
+            return WindowInfo(id: number, title: title, ownerPID: pid, bounds: bounds)
         }
-
-        guard let targetID = frontWindowNumber else { return nil }
-
-        let ourBundle = Bundle.main.bundleIdentifier
-        return content.windows.first { w in
-            w.windowID == targetID
-                && w.windowLayer == 0
-                && w.isOnScreen
-                && w.owningApplication?.bundleIdentifier != ourBundle
-        }
+        return nil
     }
 
-    static func window(byID id: CGWindowID, in content: SCShareableContent) -> SCWindow? {
-        content.windows.first { $0.windowID == id }
+    static func window(byID id: CGWindowID) -> WindowInfo? {
+        guard let infoList = CGWindowListCopyWindowInfo([.optionOnScreenOnly, .excludeDesktopElements], kCGNullWindowID) as? [[String: Any]] else {
+            return nil
+        }
+        for info in infoList {
+            guard let number = info[kCGWindowNumber as String] as? CGWindowID, number == id else { continue }
+            guard let pid = info[kCGWindowOwnerPID as String] as? pid_t else { continue }
+            guard let dict = info[kCGWindowBounds as String] as? NSDictionary,
+                  let bounds = CGRect(dictionaryRepresentation: dict) else { continue }
+            let title = info[kCGWindowName as String] as? String
+            return WindowInfo(id: id, title: title, ownerPID: pid, bounds: bounds)
+        }
+        return nil
     }
 
     // MARK: - Capture
 
-    static func capture(window: SCWindow, shadow: Bool, cursor: Bool) async throws -> CGImage {
-        let filter = SCContentFilter(desktopIndependentWindow: window)
-        let config = SCScreenshotConfiguration()
-        config.showsCursor = cursor
-        config.ignoreShadows = !shadow
-        config.dynamicRange = .sdr
-        let output = try await SCScreenshotManager.captureScreenshot(contentFilter: filter, configuration: config)
-        guard let image = output.sdrImage else {
-            throw NSError(domain: "AeroShot", code: 1, userInfo: [NSLocalizedDescriptionKey: "截图返回空图像"])
+    /// Capture the window with (or without) its real shadow. `shadow == false` strips the shadow
+    /// with .boundsIgnoreFraming.
+    static func capture(window: WindowInfo, shadow: Bool, cursor: Bool) -> CGImage? {
+        guard let fn = createImageFn else { return nil }
+        var options: CGWindowImageOption = [.bestResolution]
+        if !shadow { options.insert(.boundsIgnoreFraming) }
+        guard let image = fn(.null, .optionIncludingWindow, window.id, options)?.takeRetainedValue() else { return nil }
+        if cursor, let withCursor = compositeCursor(on: image, window: window) {
+            return withCursor
         }
         return image
+    }
+
+    /// CGWindowListCreateImage never includes the mouse pointer, so draw the current cursor onto
+    /// the capture at its screen position (only when it lies inside the captured window).
+    private static func compositeCursor(on image: CGImage, window: WindowInfo) -> CGImage? {
+        guard window.bounds.width > 0, window.bounds.height > 0, let screen = NSScreen.screens.first else { return nil }
+        let mouse = NSEvent.mouseLocation
+        // Cocoa screen coordinates (bottom-left origin) → CG window coordinates (top-left origin).
+        let point = CGPoint(x: mouse.x, y: screen.frame.height - mouse.y)
+        guard window.bounds.contains(point) else { return nil }
+        guard let ob = opaqueBounds(image) else { return nil }
+        let sx = CGFloat(ob.width) / window.bounds.width
+        let sy = CGFloat(ob.height) / window.bounds.height
+        let px = CGFloat(ob.left) + (point.x - window.bounds.minX) * sx
+        let py = CGFloat(ob.top) + (point.y - window.bounds.minY) * sy
+
+        let cursor = NSCursor.current
+        let cursorImage = cursor.image
+        var rect = NSRect(origin: .zero, size: cursorImage.size)
+        guard let cgCursor = cursorImage.cgImage(forProposedRect: &rect, context: nil, hints: nil) else { return nil }
+
+        let w = image.width, h = image.height
+        guard let ctx = CGContext(data: nil, width: w, height: h, bitsPerComponent: 8, bytesPerRow: w * 4,
+                                  space: CGColorSpace(name: CGColorSpace.sRGB)!,
+                                  bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue) else { return nil }
+        ctx.draw(image, in: CGRect(x: 0, y: 0, width: w, height: h))
+        let tw = cursorImage.size.width * sx
+        let th = cursorImage.size.height * sy
+        let left = px - cursor.hotSpot.x * sx
+        let top = py - cursor.hotSpot.y * sy
+        ctx.draw(cgCursor, in: CGRect(x: left, y: CGFloat(h) - top - th, width: tw, height: th))
+        return ctx.makeImage()
     }
 
     // MARK: - Post-processing
@@ -217,7 +266,7 @@ final class CaptureEngine {
     // MARK: - Output
 
     static func savePNG(_ image: CGImage, to url: URL) throws {
-        guard let dest = CGImageDestinationCreateWithURL(url as CFURL, UTType.png.identifier as CFString, 1, nil) else {
+        guard let dest = CGImageDestinationCreateWithURL(url as CFURL, "public.png" as CFString, 1, nil) else {
             throw NSError(domain: "AeroShot", code: 2, userInfo: [NSLocalizedDescriptionKey: "无法创建 PNG 目标"])
         }
         CGImageDestinationAddImage(dest, image, nil)

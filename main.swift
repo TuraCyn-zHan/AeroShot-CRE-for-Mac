@@ -1,6 +1,5 @@
 import Cocoa
 import Carbon
-import ScreenCaptureKit
 import UserNotifications
 
 // MARK: - Global hotkey (Carbon)
@@ -482,7 +481,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
         if let button = statusItem.button {
             var img = NSImage(named: "menubar")
-            if img == nil { img = NSImage(systemSymbolName: "camera.viewfinder", accessibilityDescription: "AeroShot") }
+            if img == nil {
+                if #available(macOS 11.0, *) {
+                    img = NSImage(systemSymbolName: "camera.viewfinder", accessibilityDescription: "AeroShot")
+                }
+            }
             img?.isTemplate = true
             button.image = img
             button.toolTip = "AeroShot CRE for Mac"
@@ -543,13 +546,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         let title = String(format: L10n.shared.t("notify_title"), s.hotkeyDisplay)
         let body = String(format: L10n.shared.t("notify_body"), location)
 
-        let content = UNMutableNotificationContent()
-        content.title = title
-        content.body = body
-        let center = UNUserNotificationCenter.current()
-        center.requestAuthorization(options: [.alert, .sound]) { granted, _ in
-            if granted {
-                center.add(UNNotificationRequest(identifier: UUID().uuidString, content: content, trigger: nil))
+        if #available(macOS 10.14, *) {
+            let content = UNMutableNotificationContent()
+            content.title = title
+            content.body = body
+            let center = UNUserNotificationCenter.current()
+            center.requestAuthorization(options: [.alert, .sound]) { granted, _ in
+                if granted {
+                    center.add(UNNotificationRequest(identifier: UUID().uuidString, content: content, trigger: nil))
+                }
             }
         }
     }
@@ -570,25 +575,29 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     @objc func captureForeground() {
         NSLog("AeroShot: 热键触发，开始截取")
-        Task {
-            do {
-                let s = Settings.shared
-                if s.delayEnabled && s.delaySeconds > 0 {
-                    try await Task.sleep(nanoseconds: UInt64(s.delaySeconds) * 1_000_000_000)
-                }
-                let content = try await CaptureEngine.shareableContent()
-                guard let w = CaptureEngine.frontmostWindow(in: content) else {
-                    flash(L10n.shared.t("no_window"))
-                    return
-                }
-                try await performCapture(window: w)
-            } catch {
-                flash(L10n.shared.t("failed"))
+        let s = Settings.shared
+        if s.delayEnabled && s.delaySeconds > 0 {
+            DispatchQueue.main.asyncAfter(deadline: .now() + Double(s.delaySeconds)) { [weak self] in
+                self?.captureNow()
             }
+        } else {
+            captureNow()
         }
     }
 
-    private func performCapture(window: SCWindow) async throws {
+    private func captureNow() {
+        guard let w = CaptureEngine.frontmostWindow() else {
+            flash(L10n.shared.t("no_window"))
+            return
+        }
+        do {
+            try performCapture(window: w)
+        } catch {
+            flash(L10n.shared.t("failed"))
+        }
+    }
+
+    private func performCapture(window: CaptureEngine.WindowInfo) throws {
         let s = Settings.shared
         let title = CaptureEngine.sanitize(window.title ?? "AeroShot")
         let canvas: (w: Int, h: Int)? = s.canvasEnabled ? (w: s.canvasW, h: s.canvasH) : nil
@@ -601,7 +610,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             return CaptureEngine.cropAndCanvas(img, keepCentered: s.keepCentered, canvas: canvas)
         }
 
-        let active = try await CaptureEngine.capture(window: window, shadow: !s.disableShadows, cursor: s.captureCursor)
+        guard let active = CaptureEngine.capture(window: window, shadow: !s.disableShadows, cursor: s.captureCursor) else {
+            throw NSError(domain: "AeroShot", code: 1, userInfo: [NSLocalizedDescriptionKey: "截取失败"])
+        }
         var final = process(active)
 
         var inactiveFinal: CGImage?
@@ -609,8 +620,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             // "Inactive, for dark backgrounds": the same window after its app loses focus
             // (greyed traffic lights / dimmed title bar), as the original does by foregrounding
             // an empty form for the second capture.
-            let inactive = try await captureInactive(window: window)
-            inactiveFinal = process(inactive)
+            if let inactive = captureInactive(window: window) {
+                inactiveFinal = process(inactive)
+            }
         }
 
         // macOS reports a smaller shadow for inactive windows, so the raw b1/b2 captures differ in
@@ -654,14 +666,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     /// Capture the window in its inactive appearance: briefly deactivate the owning app by activating
     /// ourselves (we are an accessory app, so nothing appears), grab the window, then restore focus.
-    private func captureInactive(window: SCWindow) async throws -> CGImage {
+    private func captureInactive(window: CaptureEngine.WindowInfo) -> CGImage? {
         let s = Settings.shared
         let prev = NSWorkspace.shared.frontmostApplication
-        let targetPID = window.owningApplication?.processID
+        let targetPID = window.ownerPID
         let needsDeactivate = prev?.processIdentifier == targetPID
         if needsDeactivate {
             NSApp.activate(ignoringOtherApps: true)
-            try? await Task.sleep(nanoseconds: 300_000_000)
+            Thread.sleep(forTimeInterval: 0.3)
         }
         defer {
             if needsDeactivate, let prev,
@@ -669,7 +681,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 prev.activate(options: [.activateIgnoringOtherApps])
             }
         }
-        return try await CaptureEngine.capture(window: window, shadow: !s.disableShadows, cursor: s.captureCursor)
+        return CaptureEngine.capture(window: window, shadow: !s.disableShadows, cursor: s.captureCursor)
     }
 
     private func flash(_ text: String) {
