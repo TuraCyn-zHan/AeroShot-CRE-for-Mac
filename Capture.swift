@@ -140,18 +140,59 @@ final class CaptureEngine {
         return ctx.makeImage() ?? crop
     }
 
-    /// Draw `image` centered (transparent padding) on a canvas of exactly (w × h).
-    /// Used to make _b1 and _b2 share identical dimensions even though macOS reports a smaller
-    /// shadow for inactive windows.
-    static func padTo(_ image: CGImage, w: Int, h: Int) -> CGImage {
-        if image.width == w && image.height == h { return image }
-        guard let ctx = CGContext(data: nil, width: w, height: h, bitsPerComponent: 8, bytesPerRow: w * 4,
+    /// Bounding box of fully opaque pixels — i.e. the window itself, excluding the soft shadow.
+    static func opaqueBounds(_ image: CGImage) -> (left: Int, top: Int, width: Int, height: Int)? {
+        let w = image.width, h = image.height
+        let bytesPerRow = w * 4
+        var buf = [UInt8](repeating: 0, count: h * bytesPerRow)
+        guard let ctx = CGContext(data: &buf, width: w, height: h, bitsPerComponent: 8, bytesPerRow: bytesPerRow,
                                   space: CGColorSpace(name: CGColorSpace.sRGB)!,
-                                  bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue) else { return image }
-        let x = (w - image.width) / 2
-        let y = (h - image.height) / 2
-        ctx.draw(image, in: CGRect(x: x, y: y, width: image.width, height: image.height))
-        return ctx.makeImage() ?? image
+                                  bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue) else { return nil }
+        ctx.draw(image, in: CGRect(x: 0, y: 0, width: w, height: h))
+        var minX = w, minY = h, maxX = -1, maxY = -1
+        for y in 0..<h {
+            let row = y * bytesPerRow
+            for x in 0..<w where buf[row + x * 4 + 3] >= 250 {
+                if x < minX { minX = x }
+                if x > maxX { maxX = x }
+                if y < minY { minY = y }
+                if y > maxY { maxY = y }
+            }
+        }
+        if maxX < minX { return nil }
+        return (minX, minY, maxX - minX + 1, maxY - minY + 1)
+    }
+
+    private static func drawAt(_ image: CGImage, canvasW: Int, canvasH: Int, dx: Int, topDy: Int) -> CGImage? {
+        guard let ctx = CGContext(data: nil, width: canvasW, height: canvasH, bitsPerComponent: 8, bytesPerRow: canvasW * 4,
+                                  space: CGColorSpace(name: CGColorSpace.sRGB)!,
+                                  bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue) else { return nil }
+        let y = canvasH - topDy - image.height
+        ctx.draw(image, in: CGRect(x: dx, y: y, width: image.width, height: image.height))
+        return ctx.makeImage()
+    }
+
+    /// Make two captures (active b1 / inactive b2) identical in size AND window position.
+    /// macOS draws a smaller shadow for inactive windows, so the raw captures differ in both
+    /// dimensions and window offset. We align the opaque window rectangles, then pad the union
+    /// of the shadow bounds.
+    static func unify(_ a: CGImage, _ b: CGImage) -> (CGImage, CGImage) {
+        guard let oa = opaqueBounds(a), let ob = opaqueBounds(b) else { return (a, b) }
+        let dx = oa.left - ob.left
+        let dy = oa.top - ob.top
+        let ca = contentBounds(a) ?? (0, 0, a.width, a.height)
+        let cb = contentBounds(b) ?? (0, 0, b.width, b.height)
+        let x0 = min(ca.left, cb.left + dx)
+        let y0 = min(ca.top, cb.top + dy)
+        let x1 = max(ca.left + ca.width, cb.left + cb.width + dx)
+        let y1 = max(ca.top + ca.height, cb.top + cb.height + dy)
+        let W = x1 - x0, H = y1 - y0
+        if dx == 0 && dy == 0 && x0 == 0 && y0 == 0 && W == a.width && H == a.height && W == b.width && H == b.height {
+            return (a, b)
+        }
+        let na = drawAt(a, canvasW: W, canvasH: H, dx: -x0, topDy: -y0) ?? a
+        let nb = drawAt(b, canvasW: W, canvasH: H, dx: dx - x0, topDy: dy - y0) ?? b
+        return (na, nb)
     }
 
     /// Black mask: alpha > 0 -> opaque black, else transparent.

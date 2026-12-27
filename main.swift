@@ -613,14 +613,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             inactiveFinal = process(inactive)
         }
 
-        // macOS reports a smaller shadow for inactive windows, so the raw b1/b2 captures can differ
-        // in size. Pad the smaller one with transparent pixels (centered) so both variants always
-        // share identical dimensions.
-        if let b2 = inactiveFinal, b2.width != final.width || b2.height != final.height {
-            let w = max(final.width, b2.width)
-            let h = max(final.height, b2.height)
-            final = CaptureEngine.padTo(final, w: w, h: h)
-            inactiveFinal = CaptureEngine.padTo(b2, w: w, h: h)
+        // macOS reports a smaller shadow for inactive windows, so the raw b1/b2 captures differ in
+        // size and window position. Align the window rectangles and pad to a shared canvas so both
+        // variants are pixel-identical in dimensions and layout.
+        if let b2 = inactiveFinal {
+            let (a, bb) = CaptureEngine.unify(final, b2)
+            final = a
+            inactiveFinal = bb
         }
 
         if s.saveToClipboard {
