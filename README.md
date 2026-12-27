@@ -5,7 +5,8 @@
 </p>
 
 **AeroShot CRE for Mac** is the native macOS port of the open-source Windows screenshot utility
-[AeroShot](https://github.com/Cvolton/AeroShotCRE) (AeroShotCRE 1.9.5).
+[AeroShot](https://github.com/Cvolton/AeroShotCRE) (AeroShotCRE 1.9.5) — built for **Crazy Error**
+creators who make macOS Crazy Error videos and had no AeroShot on the Mac to grab window assets.
 
 It does one thing extremely well: **capture a single window together with its real shadow, on a
 transparent background, as a clean PNG.** Drop that PNG onto any document, slide, design mockup or
@@ -72,6 +73,9 @@ perfect on any background.
 ---
 
 ## ✨ 中文
+
+**AeroShot for Mac** 是一个从 Windows 平台移植的截图软件，解决了 **Crazy Error 创作者**在制作
+**macOS Crazy Error** 时没有 AeroShot 截素材、不方便的痛点。
 
 **一个快捷键，把「那个窗口」连阴影一起抠出来——透明底 PNG。**
 
