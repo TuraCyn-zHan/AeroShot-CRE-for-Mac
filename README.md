@@ -1,0 +1,118 @@
+# AeroShot CRE for Mac
+
+<p align="center">
+  <img src="AppIcon_1024.png" width="148" alt="AeroShot CRE for Mac">
+</p>
+
+**AeroShot CRE for Mac** is the native macOS port of the open-source Windows screenshot utility
+[AeroShot](https://github.com/Cvolton/AeroShotCRE) (AeroShotCRE 1.9.5).
+
+It does one thing extremely well: **capture a single window together with its real shadow, on a
+transparent background, as a clean PNG.** Drop that PNG onto any document, slide, design mockup or
+dark-mode screenshot and it looks like the window is floating there — no background, no hand-cropping,
+no "Edit in Preview" busywork.
+
+> Windows users have had [AeroShot](https://github.com/Cvolton/AeroShotCRE) since 2011.
+> Now your Mac has it too. 🪟→🍎
+
+<p align="center">
+  <img src="icon_compare.png" width="680" alt="Original Windows icon (left) vs new macOS icon (right)">
+</p>
+<p align="center"><sub>Left: original Windows icon · Right: new macOS-native icon</sub></p>
+
+---
+
+## ✨ English
+
+**Capture a single window — with its shadow, on a transparent background — with one hotkey.**
+
+macOS's built-in ⌘⇧4 only gives you a flattened rectangle of screen pixels. AeroShot gives you the
+*actual* window: rounded corners, soft shadow, fully transparent outside — a drop-in PNG that looks
+perfect on any background.
+
+- **One hotkey.** Press **⌥⌘S** (customizable) and the frontmost window is captured and saved.
+- **Native and pixel-perfect.** Powered by Apple's ScreenCaptureKit on macOS 26 — real window
+  shadow, 1:1 pixels, Retina-ready.
+- **Not just one style.** Window + shadow, content only (no shadow), or a pure black window mask.
+- **Fits your workflow.** Copy straight to the clipboard or save into a folder.
+- **Small extras that matter.** Resize, custom canvas, capture the mouse cursor, capture delay.
+- **Invisible until needed.** Lives in the menu bar (no Dock icon), starts silently at login.
+- **Speaks your language.** English, 简体中文, 繁體中文, 日本語, 한국어.
+- **Free and open source.** GPLv3, same as upstream.
+
+### Install
+
+1. Download **`AeroShot CRE for Mac.dmg`** and drag the app to **Applications**.
+2. The first time you capture, macOS asks for **Screen Recording** permission
+   (`System Settings → Privacy & Security → Screen Recording`). No other permission is needed.
+3. Press **⌥⌘S**, or click the camera icon in the menu bar.
+
+### Build from source
+
+```bash
+# requires Xcode Command Line Tools (xcode-select --install)
+./build.sh      # compiles "AeroShot CRE for Mac.app"
+./make_dmg.sh   # packages "AeroShot CRE for Mac.dmg"
+```
+
+### Technical notes
+
+- Swift + AppKit + ScreenCaptureKit (macOS 26+), Carbon `RegisterEventHotKey` global hotkey,
+  pure CoreGraphics post-processing.
+- macOS's ScreenCaptureKit returns the window with a real transparent shadow natively, so the
+  Windows-only black/white-backdrop alpha reconstruction is not needed.
+- Not ported (Windows-only concepts): Aero glass color, ClearType toggle, fully-transparent titlebar
+  variants, active/inactive window variants, resizing the target window itself.
+
+---
+
+## ✨ 中文
+
+**一个快捷键，把「那个窗口」连阴影一起抠出来——透明底 PNG。**
+
+macOS 自带的 ⌘⇧4 只能截一块矩形屏幕像素；AeroShot 截的是**窗口本身**：圆角、柔和阴影、窗口之外
+完全透明。贴到任何文档、PPT、设计稿或深色背景上，都像是窗口「悬浮」在上面，干净利落。
+
+- **一个热键。** 按 **⌥⌘S**（可自定义），最前面的窗口立刻截下并保存。
+- **原生、像素级**。基于 macOS 26 的 ScreenCaptureKit，真实窗口阴影，1:1 像素，Retina 清晰。
+- **不止一种输出。** 窗口+阴影 / 仅内容（无阴影）/ 纯黑遮罩，任选。
+- **贴合工作流。** 直接进剪贴板，或保存到指定文件夹。
+- **小而实用的附加项。** 缩放、画布、截取鼠标指针、延迟截取。
+- **平时隐身。** 常驻顶部菜单栏（无 Dock 图标），开机静默自启。
+- **说你的语言。** English · 简体中文 · 繁體中文 · 日本語 · 한국어。
+- **免费开源。** GPLv3，与上游一致。
+
+### 安装
+
+1. 下载 **`AeroShot CRE for Mac.dmg`**，把 App 拖进「应用程序」。
+2. 首次截取时，macOS 会要求**屏幕录制权限**（`系统设置 → 隐私与安全性 → 屏幕录制`），仅此一项。
+3. 按 **⌥⌘S**，或点击菜单栏的相机图标。
+
+### 从源码构建
+
+```bash
+# 需要 Xcode 命令行工具（xcode-select --install）
+./build.sh      # 编译 "AeroShot CRE for Mac.app"
+./make_dmg.sh   # 打包 "AeroShot CRE for Mac.dmg"
+```
+
+### 与 Windows 原版的差异
+
+macOS 的 ScreenCaptureKit 原生支持「窗口 + 阴影 + 透明背景」，所以不需要原版的黑白底抠图
+（DifferentiateAlpha）技巧，效果一致。
+
+未移植的 Windows 专属概念：Aero 玻璃色、ClearType 开关、标题栏全透明变体（t1/t2）、
+活动/非活动窗口变体（b2/w2）、缩放目标窗口本身（macOS 无法缩放其他 App 的窗口，改为缩放输出图片）。
+
+---
+
+## Credits & License
+
+- Upstream project: **[Cvolton/AeroShotCRE](https://github.com/Cvolton/AeroShotCRE)** — AeroShotCRE
+  is a fork of the original AeroShot by Caleb Joseph (2011), licensed under GPLv3.
+- This macOS port: native Swift/AppKit implementation of the same feature set.
+- License: **GNU General Public License v3.0** (see [LICENSE](LICENSE)).
+
+## 系统要求 / Requirements
+
+- macOS 26 or later, Apple Silicon (arm64)
