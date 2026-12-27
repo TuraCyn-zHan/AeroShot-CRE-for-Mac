@@ -36,7 +36,7 @@ perfect on any background.
 - **Not just one style.** Window + shadow, content only (no shadow), or a pure black window mask.
 - **Fits your workflow.** Copy straight to the clipboard or save into a folder.
 - **Small extras that matter.** Resize, custom canvas, capture the mouse cursor, capture delay.
-- **Invisible until needed.** Lives in the menu bar (no Dock icon), starts silently at login.
+- **Invisible until needed.** Lives in the menu bar — no Dock icon, no window clutter.
 - **Speaks your language.** English, 简体中文, 繁體中文, 日本語, 한국어.
 - **Free and open source.** GPLv3, same as upstream.
 
@@ -78,7 +78,7 @@ macOS 自带的 ⌘⇧4 只能截一块矩形屏幕像素；AeroShot 截的是**
 - **不止一种输出。** 窗口+阴影 / 仅内容（无阴影）/ 纯黑遮罩，任选。
 - **贴合工作流。** 直接进剪贴板，或保存到指定文件夹。
 - **小而实用的附加项。** 缩放、画布、截取鼠标指针、延迟截取。
-- **平时隐身。** 常驻顶部菜单栏（无 Dock 图标），开机静默自启。
+- **平时隐身。** 常驻顶部菜单栏，无 Dock 图标，不占窗口。
 - **说你的语言。** English · 简体中文 · 繁體中文 · 日本語 · 한국어。
 - **免费开源。** GPLv3，与上游一致。
 
