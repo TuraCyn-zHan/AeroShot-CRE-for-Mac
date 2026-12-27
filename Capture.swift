@@ -28,25 +28,49 @@ final class CaptureEngine {
 
     // MARK: - Window enumeration
 
-    /// Frontmost app's topmost on-screen layer-0 window (excluding our own app).
+    /// The frontmost on-screen window — mirrors Windows `GetForegroundWindow()`, which returns
+    /// whatever window currently has the user's focus: a normal window, a dialog, a sheet, a
+    /// popover or a menu. We skip only our own app and the always-present system chrome
+    /// (menu bar, Dock, cursor, menu-bar status items, notification widgets).
     static func frontmostWindow() -> WindowInfo? {
         let ourPID = getpid()
-        guard let frontPID = NSWorkspace.shared.frontmostApplication?.processIdentifier, frontPID != ourPID else { return nil }
 
         // CGWindowListCopyWindowInfo returns windows ordered front-to-back.
         guard let infoList = CGWindowListCopyWindowInfo([.optionOnScreenOnly, .excludeDesktopElements], kCGNullWindowID) as? [[String: Any]] else {
             return nil
         }
         for info in infoList {
-            guard let layer = info[kCGWindowLayer as String] as? Int, layer == 0 else { continue }
-            guard let pid = info[kCGWindowOwnerPID as String] as? pid_t, pid == frontPID else { continue }
+            guard let pid = info[kCGWindowOwnerPID as String] as? pid_t, pid != ourPID else { continue }
+            if isSystemChrome(info) { continue }
             guard let number = info[kCGWindowNumber as String] as? CGWindowID else { continue }
             guard let dict = info[kCGWindowBounds as String] as? NSDictionary,
                   let bounds = CGRect(dictionaryRepresentation: dict) else { continue }
+            guard bounds.width > 1, bounds.height > 1 else { continue }
             let title = info[kCGWindowName as String] as? String
             return WindowInfo(id: number, title: title, ownerPID: pid, bounds: bounds)
         }
         return nil
+    }
+
+    /// Window-server surfaces that are always on screen but never a user window. Owner names are
+    /// matched in both English and Chinese because these are localized on the running system.
+    private static let systemOwners: Set<String> = [
+        "Window Server", "Dock", "程序坞", "Control Center", "控制中心", "ControlCenter",
+        "Notification Center", "通知中心", "NotificationCenter", "SystemUIServer",
+        "loginwindow", "Screenshot", "截屏",
+    ]
+
+    private static func isSystemChrome(_ info: [String: Any]) -> Bool {
+        if let owner = info[kCGWindowOwnerName as String] as? String, systemOwners.contains(owner) {
+            return true
+        }
+        if let name = info[kCGWindowName as String] as? String {
+            switch name.lowercased() {
+            case "menubar", "menu bar", "dock", "cursor", "statusindicator": return true
+            default: break
+            }
+        }
+        return false
     }
 
     static func window(byID id: CGWindowID) -> WindowInfo? {
