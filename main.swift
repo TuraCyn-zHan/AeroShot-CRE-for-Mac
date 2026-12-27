@@ -103,10 +103,12 @@ final class SettingsWindowController: NSWindowController {
     // MARK: - Build UI
 
     private func buildWindow() -> NSWindow {
-        let win = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 470, height: 800),
-                           styleMask: [.titled, .closable], backing: .buffered, defer: false)
+        let win = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 470, height: 600),
+                           styleMask: [.titled, .closable, .resizable, .miniaturizable], backing: .buffered, defer: false)
         win.title = l.t("win_title")
         win.isReleasedWhenClosed = false
+        win.minSize = NSSize(width: 470, height: 360)
+        win.setFrameAutosaveName("AeroShotSettingsWindow")
 
         let stack = NSStackView()
         stack.orientation = .vertical
@@ -288,13 +290,23 @@ final class SettingsWindowController: NSWindowController {
         actionRow.translatesAutoresizingMaskIntoConstraints = false
         stack.addArrangedSubview(actionRow)
 
-        let content = win.contentView!
-        content.addSubview(stack)
+        // 窗口可自由缩放并记住大小；内容放入滚动视图，缩小时仍可滚动查看全部设置。
+        let scroll = NSScrollView()
+        scroll.hasVerticalScroller = true
+        scroll.autohidesScrollers = true
+        scroll.scrollerStyle = .overlay
+        scroll.drawsBackground = false
+        scroll.borderType = .noBorder
+        scroll.translatesAutoresizingMaskIntoConstraints = false
+        win.contentView = scroll
+
+        scroll.documentView = stack
+        let clip = scroll.contentView
         NSLayoutConstraint.activate([
-            stack.topAnchor.constraint(equalTo: content.topAnchor),
-            stack.leadingAnchor.constraint(equalTo: content.leadingAnchor),
-            stack.trailingAnchor.constraint(equalTo: content.trailingAnchor),
-            stack.bottomAnchor.constraint(lessThanOrEqualTo: content.bottomAnchor),
+            stack.leadingAnchor.constraint(equalTo: clip.leadingAnchor),
+            stack.trailingAnchor.constraint(equalTo: clip.trailingAnchor),
+            stack.topAnchor.constraint(equalTo: clip.topAnchor),
+            stack.widthAnchor.constraint(equalTo: clip.widthAnchor),
             actionRow.trailingAnchor.constraint(equalTo: stack.trailingAnchor),
         ])
         return win

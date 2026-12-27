@@ -42,10 +42,12 @@ final class CaptureEngine {
         for info in infoList {
             guard let pid = info[kCGWindowOwnerPID as String] as? pid_t, pid != ourPID else { continue }
             if isSystemChrome(info) { continue }
+            if let layer = info[kCGWindowLayer as String] as? Int, isSystemChromeLayer(layer) { continue }
             guard let number = info[kCGWindowNumber as String] as? CGWindowID else { continue }
             guard let dict = info[kCGWindowBounds as String] as? NSDictionary,
                   let bounds = CGRect(dictionaryRepresentation: dict) else { continue }
             guard bounds.width > 1, bounds.height > 1 else { continue }
+            if isStatusItem(info, bounds) { continue }
             let title = info[kCGWindowName as String] as? String
             return WindowInfo(id: number, title: title, ownerPID: pid, bounds: bounds)
         }
@@ -71,6 +73,27 @@ final class CaptureEngine {
             }
         }
         return false
+    }
+
+    /// Dedicated window-server levels that are never a user window: Dock (20), menu bar (24),
+    /// menu-bar status items (25), screensaver (1000+), and negative-level widgets
+    /// (notification centre). Context menus / popovers live at 101–102 and are deliberately kept.
+    /// Status items are also filtered above by owner name, because on older macOS (Catalina)
+    /// they can be reported at level 0 and the name-only check would miss them.
+    private static func isSystemChromeLayer(_ layer: Int) -> Bool {
+        return layer == 20 || (layer >= 24 && layer < 100) || layer >= 1000 || layer < 0
+    }
+
+    /// Menu-bar status items (NSStatusItem) are exposed as tiny windows named "Item-0",
+    /// "Item-1", … On Catalina and earlier they are reported at layer 0, so the layer/owner
+    /// checks above miss them; on Big Sur+ they are at layer 25 and caught there. They are
+    /// always at most menu-bar height and sit at the very top of the screen.
+    private static func isStatusItem(_ info: [String: Any], _ bounds: CGRect) -> Bool {
+        if let name = info[kCGWindowName as String] as? String,
+           name.range(of: #"^Item-\d+$"#, options: .regularExpression) != nil {
+            return true
+        }
+        return bounds.height <= 36 && bounds.minY <= 36
     }
 
     static func window(byID id: CGWindowID) -> WindowInfo? {
