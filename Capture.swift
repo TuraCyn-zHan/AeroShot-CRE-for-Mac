@@ -587,8 +587,9 @@ final class CaptureEngine {
         return (na, nb)
     }
 
-    /// Black mask: alpha > 0 -> opaque black, else transparent.
-    static func mask(_ image: CGImage) -> CGImage {
+    /// Black mask: alpha > alphaThreshold -> opaque black, else transparent.
+    /// The default 0 preserves the full alpha silhouette, including soft shadows.
+    static func mask(_ image: CGImage, alphaThreshold: UInt8 = 0) -> CGImage {
         let w = image.width, h = image.height
         let bytesPerRow = w * 4
         var buf = [UInt8](repeating: 0, count: h * bytesPerRow)
@@ -597,13 +598,19 @@ final class CaptureEngine {
                                   bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue) else { return image }
         ctx.draw(image, in: CGRect(x: 0, y: 0, width: w, height: h))
         for i in stride(from: 3, to: buf.count, by: 4) {
-            if buf[i] > 0 {
+            if buf[i] > alphaThreshold {
                 buf[i - 3] = 0; buf[i - 2] = 0; buf[i - 1] = 0; buf[i] = 255
             } else {
                 buf[i - 3] = 0; buf[i - 2] = 0; buf[i - 1] = 0; buf[i] = 0
             }
         }
         return ctx.makeImage() ?? image
+    }
+
+    /// Dock mask: only the Dock bar (liquid-glass body + icons), excluding its soft outer shadow.
+    /// Dock shadow alpha is ~1-3 while the glass surface is ~69+, so a threshold of 4 cleanly separates them.
+    static func dockMask(_ image: CGImage) -> CGImage {
+        mask(image, alphaThreshold: 4)
     }
 
     // MARK: - Output

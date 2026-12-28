@@ -40,7 +40,9 @@ perfect on any background.
 - **Not just one style.** Window + shadow, content only (no shadow), or a pure black window mask.
 - **Dock & menu bar capture.** Capture the Dock or the menu bar directly from the menu bar menu.
   On macOS 26, the liquid-glass Dock exports with real semi-transparent alpha — app icons stay
-  opaque, and the glass shadow and rounded corners are preserved.
+  opaque, and the glass shadow and rounded corners are preserved. Every Dock capture also writes a
+  black mask (`Dock_mask.png`) matching the Dock bar body (its soft outer shadow is excluded) to the
+  save directory, even when the global mask option is off.
 - **Fits your workflow.** Copy straight to the clipboard or save into a folder.
 - **Small extras that matter.** Resize, custom canvas, capture the mouse cursor, capture delay.
 - **Invisible until needed.** Lives in the menu bar — no Dock icon, no window clutter.
@@ -96,7 +98,8 @@ macOS 自带的 ⌘⇧4 只能截一块矩形屏幕像素；AeroShot 截的是**
   （Intel 10.13+ / Apple Silicon 11+）。
 - **不止一种输出。** 窗口+阴影 / 仅内容（无阴影）/ 纯黑遮罩，任选。
 - **Dock 与菜单栏也能截。** 菜单栏可直接「截取 Dock」/「截取菜单栏」。macOS 26 的液态玻璃 Dock
-  会导出真实的半透明 alpha：App 图标保持不透明，玻璃的阴影与圆角保留。
+  会导出真实的半透明 alpha：App 图标保持不透明，玻璃的阴影与圆角保留。每次截取 Dock 还会在保存
+  目录自动生成黑色遮罩 `Dock_mask.png`，它只覆盖 Dock 栏主体（不含外缘柔和阴影），无需打开全局遮罩选项。
 - **贴合工作流。** 直接进剪贴板，或保存到指定文件夹。
 - **小而实用的附加项。** 缩放、画布、截取鼠标指针、延迟截取。
 - **平时隐身。** 常驻顶部菜单栏，无 Dock 图标，不占窗口。

@@ -676,17 +676,28 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             inactiveFinal = bb
         }
 
+        let needsDockMask = window.isDock
+
         if s.saveToClipboard {
+            // The transparent Dock capture goes to the clipboard even if writing the extra mask
+            // below fails. Dock captures always get a black mask, even in clipboard mode.
             CaptureEngine.toClipboard(final)
+            if needsDockMask {
+                let index = CaptureEngine.nextIndex(directory: s.saveDirectory, base: title, suffixes: ["_mask"])
+                try CaptureEngine.savePNG(CaptureEngine.dockMask(final),
+                                          to: CaptureEngine.url(directory: s.saveDirectory, base: title, suffix: "_mask", index: index))
+            }
             flash(L10n.shared.t("copied"))
             return
         }
 
         // All saved variants share one index, like the original: Name_b1.png + Name_b2.png,
         // then Name 1_b1.png + Name 1_b2.png, ...
+        let savesInactive = s.saveInactiveDark && !window.isSystemSurface
+        let savesMask = s.saveMask || needsDockMask
         let suffixes = (s.saveActiveDark ? ["_b1"] : [])
-            + (s.saveInactiveDark ? ["_b2"] : [])
-            + (s.saveMask ? ["_mask"] : [])
+            + (savesInactive ? ["_b2"] : [])
+            + (savesMask ? ["_mask"] : [])
         var count = 0
         if !suffixes.isEmpty {
             let index = CaptureEngine.nextIndex(directory: s.saveDirectory, base: title, suffixes: suffixes)
@@ -698,8 +709,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 try CaptureEngine.savePNG(inactiveFinal, to: CaptureEngine.url(directory: s.saveDirectory, base: title, suffix: "_b2", index: index))
                 count += 1
             }
-            if s.saveMask {
-                try CaptureEngine.savePNG(CaptureEngine.mask(final), to: CaptureEngine.url(directory: s.saveDirectory, base: title, suffix: "_mask", index: index))
+            if savesMask {
+                let maskImage = needsDockMask ? CaptureEngine.dockMask(final) : CaptureEngine.mask(final)
+                try CaptureEngine.savePNG(maskImage, to: CaptureEngine.url(directory: s.saveDirectory, base: title, suffix: "_mask", index: index))
                 count += 1
             }
         }
