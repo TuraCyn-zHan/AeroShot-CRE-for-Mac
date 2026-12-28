@@ -38,6 +38,9 @@ perfect on any background.
 - **Native and pixel-perfect.** One hotkey, 1:1 pixels, Retina-ready. Runs on **macOS 10.13**
   and newer (Intel 10.13+ / Apple Silicon 11+).
 - **Not just one style.** Window + shadow, content only (no shadow), or a pure black window mask.
+- **Dock & menu bar capture.** Capture the Dock or the menu bar directly from the menu bar menu.
+  On macOS 26, the liquid-glass Dock exports with real semi-transparent alpha — app icons stay
+  opaque, and the glass shadow and rounded corners are preserved.
 - **Fits your workflow.** Copy straight to the clipboard or save into a folder.
 - **Small extras that matter.** Resize, custom canvas, capture the mouse cursor, capture delay.
 - **Invisible until needed.** Lives in the menu bar — no Dock icon, no window clutter.
@@ -64,9 +67,13 @@ perfect on any background.
 - Swift + AppKit + CoreGraphics, Carbon `RegisterEventHotKey` global hotkey, pure CoreGraphics
   post-processing. Universal binary: arm64 (macOS 11+) + x86_64 (macOS 10.13+), Swift runtime
   embedded for 10.13–10.14.3.
-- Window capture uses `CGWindowListCreateImage` (resolved at runtime), which returns the window
-  with a real transparent shadow, so the Windows-only black/white-backdrop alpha reconstruction is
-  not needed.
+- Ordinary window capture uses `CGWindowListCreateImage` (resolved at runtime), which returns the
+  window with a real transparent shadow, so no backdrop reconstruction is needed.
+- The macOS 26 liquid-glass Dock is the exception: its blur and translucency exist only in the live
+  Window Server composite. A temporary full-screen window at level 19 (just below the Dock) shows
+  pure white and then pure black behind it, and the original Windows `DifferentiateAlpha`
+  black/white difference formula reconstructs the glass alpha. The Dock exports with transparent
+  glass, opaque icons, shadow and rounded corners.
 - Saves both the **active** (`_b1.png`) and **inactive** (`_b2.png`, greyed traffic lights / dimmed
   title bar) variants of a window, matching the original's two default outputs; optional `_mask.png`.
 - Not ported (Windows-only concepts): Aero glass color, ClearType toggle, fully-transparent titlebar
@@ -88,6 +95,8 @@ macOS 自带的 ⌘⇧4 只能截一块矩形屏幕像素；AeroShot 截的是**
 - **原生、像素级**。真实窗口阴影，1:1 像素，Retina 清晰。**macOS 10.13 及以上**均支持
   （Intel 10.13+ / Apple Silicon 11+）。
 - **不止一种输出。** 窗口+阴影 / 仅内容（无阴影）/ 纯黑遮罩，任选。
+- **Dock 与菜单栏也能截。** 菜单栏可直接「截取 Dock」/「截取菜单栏」。macOS 26 的液态玻璃 Dock
+  会导出真实的半透明 alpha：App 图标保持不透明，玻璃的阴影与圆角保留。
 - **贴合工作流。** 直接进剪贴板，或保存到指定文件夹。
 - **小而实用的附加项。** 缩放、画布、截取鼠标指针、延迟截取。
 - **平时隐身。** 常驻顶部菜单栏，无 Dock 图标，不占窗口。
@@ -110,8 +119,10 @@ macOS 自带的 ⌘⇧4 只能截一块矩形屏幕像素；AeroShot 截的是**
 
 ### 与 Windows 原版的差异
 
-macOS 的窗口捕获 API 原生返回「窗口 + 阴影 + 透明背景」，所以不需要原版的黑白底抠图
-（DifferentiateAlpha）技巧，效果一致。
+普通窗口的捕获 API 原生返回「窗口 + 阴影 + 透明背景」，不需要原版的黑白底抠图
+（DifferentiateAlpha）技巧。但 macOS 26 的液态玻璃 Dock 例外——它的模糊与半透明只存在于
+Window Server 的实时合成中。此时会在 Dock 下方（窗口层级 19，Dock 为 20）临时显示全屏纯白、
+纯黑背景，再用原版 `DifferentiateAlpha` 差值公式恢复玻璃 alpha，同时保留不透明图标、阴影和圆角。
 
 会同时输出**活动窗口**（`_b1.png`）和**非活动窗口**（`_b2.png`，红绿灯变灰、标题栏变暗）两个版本，
 与原版默认的两个输出一致；可选 `_mask.png` 遮罩。

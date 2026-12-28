@@ -11,6 +11,8 @@ final class CaptureEngine {
         let title: String?
         let ownerPID: pid_t
         let bounds: CGRect
+        var isSystemSurface: Bool = false
+        var isDock: Bool = false
     }
 
     // MARK: - Window capture (macOS 10.13 – 26)
@@ -111,6 +113,38 @@ final class CaptureEngine {
         return nil
     }
 
+    /// The Dock (window-server level 20) and the menu bar (level 24). These are always-on-screen
+    /// system surfaces that `frontmostWindow()` deliberately skips. They are captured on demand so
+    /// the user can screenshot the Dock and the menu bar (Finder bar) with transparency.
+    enum SystemSurface { case dock, menuBar }
+
+    static func systemWindow(_ surface: SystemSurface) -> WindowInfo? {
+        guard let infoList = CGWindowListCopyWindowInfo([.optionOnScreenOnly], kCGNullWindowID) as? [[String: Any]] else {
+            return nil
+        }
+        for info in infoList {
+            guard let layer = info[kCGWindowLayer as String] as? Int else { continue }
+            let name = (info[kCGWindowName as String] as? String ?? "").lowercased()
+            let owner = info[kCGWindowOwnerName as String] as? String ?? ""
+            switch surface {
+            case .dock:
+                guard layer == 20 || name == "dock" || owner == "Dock" || owner == "程序坞" else { continue }
+            case .menuBar:
+                guard layer == 24 || name == "menubar" || name == "菜单栏" else { continue }
+            }
+            guard let number = info[kCGWindowNumber as String] as? CGWindowID else { continue }
+            guard let pid = info[kCGWindowOwnerPID as String] as? pid_t else { continue }
+            guard let dict = info[kCGWindowBounds as String] as? NSDictionary,
+                  let bounds = CGRect(dictionaryRepresentation: dict) else { continue }
+            let title = surface == .dock ? "Dock" : "Menubar"
+            var wi = WindowInfo(id: number, title: title, ownerPID: pid, bounds: bounds)
+            wi.isSystemSurface = true
+            wi.isDock = (surface == .dock)
+            return wi
+        }
+        return nil
+    }
+
     // MARK: - Capture
 
     /// Capture the window with (or without) its real shadow. `shadow == false` strips the shadow
@@ -120,10 +154,272 @@ final class CaptureEngine {
         var options: CGWindowImageOption = [.bestResolution]
         if !shadow { options.insert(.boundsIgnoreFraming) }
         guard let image = fn(.null, .optionIncludingWindow, window.id, options)?.takeRetainedValue() else { return nil }
+        if window.isDock {
+            // macOS 26 "liquid glass": the Dock surface stores the glass as opaque near-black;
+            // its blur + translucency only exists in the live Window Server composite. Measure it
+            // the same way the Windows original does, with a pure white and a pure black backdrop.
+            if let glass = captureDockGlassByDifference(window: window) {
+                return glass
+            }
+            return image
+        }
         if cursor, let withCursor = compositeCursor(on: image, window: window) {
             return withCursor
         }
         return image
+    }
+
+    // MARK: - Dock liquid glass (black/white background difference)
+
+    /// The Windows original places the window over a pure white and then a pure black backdrop and
+    /// recovers alpha from `(black - white)`: a translucent pixel is darker over black and brighter
+    /// over white, while an opaque icon looks the same over both. macOS cannot put a window behind
+    /// the Dock, but a borderless `NSWindow` at level 19 renders *below* the Dock (Dock is level 20)
+    /// and *above* ordinary windows. Showing that window white, then black, gives the exact
+    /// two-backdrop measurement without touching the wallpaper.
+    private static func captureDockGlassByDifference(window: WindowInfo) -> CGImage? {
+        guard Thread.isMainThread, let fn = createImageFn else { return nil }
+        _ = NSApplication.shared
+
+        guard let screen = targetScreen(for: window.bounds) else { return nil }
+        let displayRect = quartzRect(for: screen)
+        guard displayRect.width > 1, displayRect.height > 1 else { return nil }
+
+        let panel = NSWindow(contentRect: screen.frame, styleMask: [.borderless], backing: .buffered,
+                             defer: false, screen: screen)
+        panel.isOpaque = true
+        panel.hasShadow = false
+        panel.ignoresMouseEvents = true
+        panel.hidesOnDeactivate = false
+        panel.isMovable = false
+        panel.isMovableByWindowBackground = false
+        panel.level = NSWindow.Level(rawValue: 19)  // Dock is 20
+        panel.collectionBehavior = [.canJoinAllSpaces, .stationary, .ignoresCycle, .fullScreenAuxiliary]
+        panel.animationBehavior = .none
+        panel.isReleasedWhenClosed = false
+        panel.setFrame(screen.frame, display: true)
+        panel.orderFrontRegardless()
+        defer { panel.orderOut(nil) }
+
+        guard let whiteImage = captureBackdrop(panel: panel, white: true, rect: displayRect, fn: fn) else {
+            NSLog("AeroShot: Dock glass capture failed to establish white backdrop")
+            return nil
+        }
+        panel.backgroundColor = .black
+        panel.display()
+        guard let blackImage = captureBackdrop(panel: panel, white: false, rect: displayRect, fn: fn) else {
+            NSLog("AeroShot: Dock glass capture failed to establish black backdrop")
+            return nil
+        }
+        return makeDockDifferenceImage(white: whiteImage, black: blackImage)
+    }
+
+    /// Capture the full target display while the backdrop window is up, waiting until the Window
+    /// Server has actually composited the requested backdrop color before accepting the shot.
+    private static func captureBackdrop(panel: NSWindow, white: Bool, rect: CGRect, fn: CreateImageFn) -> CGImage? {
+        panel.backgroundColor = white ? .white : .black
+        panel.display()
+        for attempt in 0..<6 {
+            pumpRunLoop(attempt == 0 ? 0.15 : 0.08)
+            guard let shot = fn(rect, [.optionOnScreenOnly], kCGNullWindowID, [.bestResolution])?.takeRetainedValue() else {
+                continue
+            }
+            if isBackdropColor(shot, white: white) { return shot }
+        }
+        return nil
+    }
+
+    private static func pumpRunLoop(_ seconds: TimeInterval) {
+        RunLoop.main.run(until: Date(timeIntervalSinceNow: seconds))
+    }
+
+    /// Median of nine sample points away from the screen edges. The Dock lives near an edge and the
+    /// menu bar is at the top, so these points only see the helper backdrop (unless another app is
+    /// above level 19, in which case the median still rejects the outlier in most cases).
+    private static func medianBackdropColor(_ image: CGImage) -> (r: Int, g: Int, b: Int)? {
+        var rs: [Int] = [], gs: [Int] = [], bs: [Int] = []
+        for fy in [0.25, 0.5, 0.75] {
+            for fx in [0.25, 0.5, 0.75] {
+                let x = min(max(Int(Double(image.width) * fx), 0), image.width - 1)
+                let y = min(max(Int(Double(image.height) * fy), 0), image.height - 1)
+                guard let rgb = sampleRGB(image, x: x, y: y) else { continue }
+                rs.append(rgb.0); gs.append(rgb.1); bs.append(rgb.2)
+            }
+        }
+        guard rs.count >= 5 else { return nil }
+        rs.sort(); gs.sort(); bs.sort()
+        let mid = rs.count / 2
+        return (rs[mid], gs[mid], bs[mid])
+    }
+
+    private static func isBackdropColor(_ image: CGImage, white: Bool) -> Bool {
+        guard let bg = medianBackdropColor(image) else { return false }
+        if white {
+            return bg.r >= 240 && bg.g >= 240 && bg.b >= 240
+        }
+        return bg.r <= 15 && bg.g <= 15 && bg.b <= 15
+    }
+
+    private static func sampleRGB(_ image: CGImage, x: Int, y: Int) -> (Int, Int, Int)? {
+        guard let crop = image.cropping(to: CGRect(x: x, y: y, width: 1, height: 1)) else { return nil }
+        var px = [UInt8](repeating: 0, count: 4)
+        guard let ctx = CGContext(data: &px, width: 1, height: 1, bitsPerComponent: 8, bytesPerRow: 4,
+                                  space: CGColorSpace(name: CGColorSpace.sRGB)!,
+                                  bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue) else { return nil }
+        ctx.draw(crop, in: CGRect(x: 0, y: 0, width: 1, height: 1))
+        return (Int(px[0]), Int(px[1]), Int(px[2]))
+    }
+
+    /// Cocoa screen coordinates have their origin at the bottom-left, Quartz/CGWindowList coordinates
+    /// at the top-left of the primary display.
+    private static func quartzRect(for screen: NSScreen) -> CGRect {
+        let primaryHeight = NSScreen.screens.first?.frame.height ?? screen.frame.height
+        return CGRect(x: screen.frame.minX, y: primaryHeight - screen.frame.maxY,
+                      width: screen.frame.width, height: screen.frame.height)
+    }
+
+    private static func targetScreen(for targetRect: CGRect) -> NSScreen? {
+        let center = CGPoint(x: targetRect.midX, y: targetRect.midY)
+        return NSScreen.screens.first(where: { quartzRect(for: $0).contains(center) })
+            ?? NSScreen.main ?? NSScreen.screens.first
+    }
+
+    private static func dockOrientation() -> String {
+        if let value = CFPreferencesCopyAppValue("orientation" as CFString, "com.apple.dock" as CFString) as? String {
+            let lower = value.lowercased()
+            if lower == "left" || lower == "right" || lower == "bottom" { return lower }
+        }
+        return "bottom"
+    }
+
+    /// Apply the original AeroShot `DifferentiateAlpha` formula:
+    ///   alpha = clamp(255 - (white - black))
+    ///   dark-background RGB = black (premultiplied), i.e. straight RGB = 255 * black / alpha
+    /// White/black captures are taken from the live display, so the effective backdrop range is
+    /// measured rather than assumed to be exactly 255; this keeps transparent areas at alpha 0.
+    private static func makeDockDifferenceImage(white: CGImage, black: CGImage) -> CGImage? {
+        let w = white.width, h = white.height
+        guard w > 2, h > 2, black.width == w, black.height == h else { return nil }
+        guard let colorSpace = CGColorSpace(name: CGColorSpace.sRGB) else { return nil }
+        let bytesPerRow = w * 4
+
+        var whiteBuf = [UInt8](repeating: 0, count: h * bytesPerRow)
+        var blackBuf = [UInt8](repeating: 0, count: h * bytesPerRow)
+        guard let whiteCtx = CGContext(data: &whiteBuf, width: w, height: h, bitsPerComponent: 8, bytesPerRow: bytesPerRow,
+                                       space: colorSpace, bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue),
+              let blackCtx = CGContext(data: &blackBuf, width: w, height: h, bitsPerComponent: 8, bytesPerRow: bytesPerRow,
+                                       space: colorSpace, bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue) else {
+            return nil
+        }
+        whiteCtx.draw(white, in: CGRect(x: 0, y: 0, width: w, height: h))
+        blackCtx.draw(black, in: CGRect(x: 0, y: 0, width: w, height: h))
+
+        guard let whiteBg = medianBackdropColor(white), let blackBg = medianBackdropColor(black) else { return nil }
+        let rangeR = max(1, whiteBg.r - blackBg.r)
+        let rangeG = max(1, whiteBg.g - blackBg.g)
+        let rangeB = max(1, whiteBg.b - blackBg.b)
+
+        var alpha = [UInt8](repeating: 0, count: w * h)
+        for y in 0..<h {
+            let row = y * bytesPerRow
+            for x in 0..<w {
+                let p = row + x * 4
+                let dr = (Int(whiteBuf[p]) - Int(blackBuf[p])) * 255 / rangeR
+                let dg = (Int(whiteBuf[p + 1]) - Int(blackBuf[p + 1])) * 255 / rangeG
+                let db = (Int(whiteBuf[p + 2]) - Int(blackBuf[p + 2])) * 255 / rangeB
+                let ar = max(0, min(255, 255 - dr))
+                let ag = max(0, min(255, 255 - dg))
+                let ab = max(0, min(255, 255 - db))
+                alpha[y * w + x] = UInt8((ar + ag + ab) / 3)
+            }
+        }
+
+        // Find the Dock as the largest connected translucent region on its screen side. The menu
+        // bar is another wide translucent strip at the top, so components confined to the top band
+        // are ignored. Taking the largest remaining component also excludes tiny stray surfaces.
+        let orientation = dockOrientation()
+        var visited = [Bool](repeating: false, count: w * h)
+        var stack: [Int] = []
+        stack.reserveCapacity(8192)
+        var best: (minX: Int, minY: Int, maxX: Int, maxY: Int, area: Int)?
+
+        for y in 0..<h {
+            for x in 0..<w {
+                let start = y * w + x
+                if alpha[start] == 0 || visited[start] { continue }
+                visited[start] = true
+                stack.removeAll(keepingCapacity: true)
+                stack.append(start)
+                var minX = x, maxX = x, minY = y, maxY = y, area = 0
+                while let idx = stack.popLast() {
+                    let cy = idx / w
+                    let cx = idx - cy * w
+                    area += 1
+                    if cx < minX { minX = cx }
+                    if cx > maxX { maxX = cx }
+                    if cy < minY { minY = cy }
+                    if cy > maxY { maxY = cy }
+                    if cx > 0 {
+                        let n = idx - 1
+                        if alpha[n] != 0 && !visited[n] { visited[n] = true; stack.append(n) }
+                    }
+                    if cx + 1 < w {
+                        let n = idx + 1
+                        if alpha[n] != 0 && !visited[n] { visited[n] = true; stack.append(n) }
+                    }
+                    if cy > 0 {
+                        let n = idx - w
+                        if alpha[n] != 0 && !visited[n] { visited[n] = true; stack.append(n) }
+                    }
+                    if cy + 1 < h {
+                        let n = idx + w
+                        if alpha[n] != 0 && !visited[n] { visited[n] = true; stack.append(n) }
+                    }
+                }
+
+                guard area >= 200 else { continue }
+                let topBand = h / 12
+                if maxY < topBand { continue }  // menu bar / status items
+                switch orientation {
+                case "left":
+                    guard minX < w / 3 else { continue }
+                case "right":
+                    guard maxX > w * 2 / 3 else { continue }
+                default:
+                    guard maxY > h / 2 else { continue }
+                }
+                if best == nil || area > best!.area {
+                    best = (minX, minY, maxX, maxY, area)
+                }
+            }
+        }
+
+        guard let b = best else { return nil }
+        let cw = b.maxX - b.minX + 1
+        let ch = b.maxY - b.minY + 1
+        guard cw > 1, ch > 1 else { return nil }
+
+        // Output premultiplied RGBA: A from the difference, RGB from the black-backdrop capture.
+        var out = [UInt8](repeating: 0, count: cw * ch * 4)
+        for cy in 0..<ch {
+            let sy = b.minY + cy
+            for cx in 0..<cw {
+                let si = sy * w + b.minX + cx
+                let a = Int(alpha[si])
+                if a == 0 { continue }
+                let sp = si * 4
+                let dp = (cy * cw + cx) * 4
+                out[dp]     = UInt8(min(Int(blackBuf[sp]), a))
+                out[dp + 1] = UInt8(min(Int(blackBuf[sp + 1]), a))
+                out[dp + 2] = UInt8(min(Int(blackBuf[sp + 2]), a))
+                out[dp + 3] = UInt8(a)
+            }
+        }
+        guard let outCtx = CGContext(data: &out, width: cw, height: ch, bitsPerComponent: 8, bytesPerRow: cw * 4,
+                                     space: colorSpace, bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue) else {
+            return nil
+        }
+        return outCtx.makeImage()
     }
 
     /// CGWindowListCreateImage never includes the mouse pointer, so draw the current cursor onto

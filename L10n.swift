@@ -42,6 +42,8 @@ final class L10n {
     private let table: [Lang: [String: String]] = [
         .en: [
             "settings": "Settings",
+            "capture_dock": "Capture Dock",
+            "capture_menubar": "Capture Menu Bar",
             "exit": "Exit",
             "win_title": "AeroShot CRE for Mac - Settings",
             "save_to": "Save screenshots to",
@@ -86,7 +88,10 @@ final class L10n {
             "no_window": "No window", "nothing": "Nothing to save",
         ],
         .zhHans: [
-            "settings": "设置", "exit": "退出",
+            "settings": "设置",
+            "capture_dock": "截取 Dock",
+            "capture_menubar": "截取菜单栏",
+            "exit": "退出",
             "win_title": "AeroShot CRE for Mac - 设置",
             "save_to": "截图保存到",
             "disk": "磁盘", "or": "或", "clipboard": "剪贴板",
@@ -130,7 +135,10 @@ final class L10n {
             "no_window": "没有窗口", "nothing": "无可保存",
         ],
         .zhHant: [
-            "settings": "設定", "exit": "結束",
+            "settings": "設定",
+            "capture_dock": "擷取 Dock",
+            "capture_menubar": "擷取選單列",
+            "exit": "結束",
             "win_title": "AeroShot CRE for Mac - 設定",
             "save_to": "截圖儲存到",
             "disk": "磁碟", "or": "或", "clipboard": "剪貼簿",
@@ -174,7 +182,10 @@ final class L10n {
             "no_window": "沒有視窗", "nothing": "無可儲存",
         ],
         .ko: [
-            "settings": "설정", "exit": "종료",
+            "settings": "설정",
+            "capture_dock": "Dock 캡처",
+            "capture_menubar": "메뉴 막대 캡처",
+            "exit": "종료",
             "win_title": "AeroShot CRE for Mac - 설정",
             "save_to": "스크린샷 저장 위치",
             "disk": "디스크", "or": "또는", "clipboard": "클립보드",
@@ -218,7 +229,10 @@ final class L10n {
             "no_window": "창 없음", "nothing": "저장할 항목 없음",
         ],
         .ja: [
-            "settings": "設定", "exit": "終了",
+            "settings": "設定",
+            "capture_dock": "Dock をキャプチャ",
+            "capture_menubar": "メニューバーをキャプチャ",
+            "exit": "終了",
             "win_title": "AeroShot CRE for Mac - 設定",
             "save_to": "スクリーンショットの保存先",
             "disk": "ディスク", "or": "または", "clipboard": "クリップボード",

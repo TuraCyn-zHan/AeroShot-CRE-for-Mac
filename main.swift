@@ -573,6 +573,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     private func rebuildMenu() {
         let menu = NSMenu()
+        let dockItem = NSMenuItem(title: L10n.shared.t("capture_dock"), action: #selector(captureDock), keyEquivalent: "")
+        dockItem.target = self
+        menu.addItem(dockItem)
+        let menubarItem = NSMenuItem(title: L10n.shared.t("capture_menubar"), action: #selector(captureMenubar), keyEquivalent: "")
+        menubarItem.target = self
+        menu.addItem(menubarItem)
+        menu.addItem(.separator())
         let settingsItem = NSMenuItem(title: L10n.shared.t("settings") + "…", action: #selector(openSettings), keyEquivalent: "")
         settingsItem.target = self
         menu.addItem(settingsItem)
@@ -594,6 +601,26 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             }
         } else {
             captureNow()
+        }
+    }
+
+    @objc func captureDock() {
+        captureSystemSurface(.dock)
+    }
+
+    @objc func captureMenubar() {
+        captureSystemSurface(.menuBar)
+    }
+
+    private func captureSystemSurface(_ surface: CaptureEngine.SystemSurface) {
+        guard let w = CaptureEngine.systemWindow(surface) else {
+            flash(L10n.shared.t("no_window"))
+            return
+        }
+        do {
+            try performCapture(window: w)
+        } catch {
+            flash(L10n.shared.t("failed"))
         }
     }
 
@@ -622,13 +649,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             return CaptureEngine.cropAndCanvas(img, keepCentered: s.keepCentered, canvas: canvas)
         }
 
-        guard let active = CaptureEngine.capture(window: window, shadow: !s.disableShadows, cursor: s.captureCursor) else {
+        // System surfaces (Dock / menu bar) are always "active" and always want their real shape
+        // (with framing), so we never strip shadows and never take an inactive variant.
+        let withShadow = window.isSystemSurface ? true : !s.disableShadows
+        guard let active = CaptureEngine.capture(window: window, shadow: withShadow, cursor: s.captureCursor) else {
             throw NSError(domain: "AeroShot", code: 1, userInfo: [NSLocalizedDescriptionKey: "截取失败"])
         }
         var final = process(active)
 
         var inactiveFinal: CGImage?
-        if s.saveInactiveDark && !s.saveToClipboard {
+        if s.saveInactiveDark && !s.saveToClipboard && !window.isSystemSurface {
             // "Inactive, for dark backgrounds": the same window after its app loses focus
             // (greyed traffic lights / dimmed title bar), as the original does by foregrounding
             // an empty form for the second capture.
